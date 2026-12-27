@@ -1,0 +1,6 @@
+LIBRARY MioIme
+EXPORTS
+    DllGetClassObject
+    DllCanUnloadNow
+    DllRegisterServer
+    DllUnregisterServer
