@@ -7,6 +7,6 @@ cd "$(dirname "$0")"
 mkdir -p dist
 $CXX -O2 -s -std=c++17 -shared -o dist/MioIme.dll src/mioime.cpp src/mioime.def -lole32 -loleaut32 -luuid -luser32 -lgdi32 -ladvapi32 -lshell32 -static
 $RC src/admin.rc -o /tmp/admin.res
-$CXX -O2 -s -std=c++17 -mwindows -municode -o dist/MioImeRegister.exe src/register.cpp /tmp/admin.res -lole32 -luser32 -ladvapi32 -static
-$CXX -O2 -s -std=c++17 -mwindows -municode -o dist/MioImeSettings.exe src/settings.cpp -lcomdlg32 -lshell32 -luser32 -ladvapi32 -static
+$CXX -O2 -s -std=c++17 -mwindows -municode -o dist/MioImeHelper.exe src/register.cpp /tmp/admin.res -lole32 -luser32 -ladvapi32 -static
+$CXX -O2 -s -std=c++17 -mwindows -municode -o dist/MioImeSetup.exe src/settings.cpp -lcomdlg32 -lshell32 -luser32 -ladvapi32 -static
 ls -lh dist

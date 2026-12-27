@@ -1,4 +1,4 @@
-// Mio輸入法 設定小視窗：匯入字根表＋打賞／GitHub／語言／說明
+// Mio輸入法 安裝與設定小視窗（MioImeSetup.exe）：匯入字根表＋打賞／GitHub／語言／說明
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commdlg.h>
@@ -32,15 +32,18 @@ static std::wstring readTextFile(const std::wstring& path) {
     return out;
 }
 
-enum { ID_IMPORT = 101, ID_KOFI, ID_GITHUB, ID_HELP, ID_LANG, ID_LOGO, ID_STATUS, ID_IMPORT_J, ID_IMPORT_C, ID_REGPATH, ID_WARN, ID_BADGE, ID_BADGE_LABEL, ID_REGISTER, ID_UNREGISTER };
-static HWND g_status, g_lang, g_regpath, g_warn, g_badge;
+enum { ID_IMPORT = 101, ID_KOFI, ID_GITHUB, ID_HELP, ID_LANG, ID_LOGO, ID_STATUS, ID_IMPORT_J, ID_IMPORT_C, ID_REGPATH, ID_WARN, ID_BADGE, ID_BADGE_LABEL, ID_REGISTER, ID_UNREGISTER, ID_BADGE_RESET, ID_UPDATE, ID_LANG_LABEL };
+static HWND g_status, g_lang, g_regpath, g_warn, g_badge, g_hwnd, g_updateBtn;
+static bool g_showUpdate = false; // 註冊指向別的資料夾：顯示「更新到此版本」按鈕
+static bool g_updateDone = false;
+static bool g_badgeLoading = false; // 程式設定標誌字時不觸發存檔（避免把預設「澪」寫進新資料夾）
 static int g_langIdx = 0; // 0 繁中 1 English 2 日本語
 
-struct Texts { const wchar_t *import_, *importJ, *importC, *kofi, *github, *help, *lang, *badge, *reg, *unreg, *regFail; };
+struct Texts { const wchar_t *title, *import_, *importJ, *importC, *kofi, *github, *help, *lang, *badge, *reg, *unreg, *regFail, *resetPos, *update, *updateWarn, *updateDone; };
 static const Texts TEXTS[3] = {
- {L"匯入字根表", L"匯入日文表", L"匯入簡體表", L"☕ 打賞", L"GitHub", L"說明", L"語言", L"標誌字", L"註冊輸入法", L"解除註冊", L"找不到同資料夾的 MioImeRegister.exe，無法註冊。"},
- {L"Import table", L"Import Japanese", L"Import Simplified", L"☕ Tip", L"GitHub", L"Help", L"Language", L"Badge", L"Register IME", L"Unregister", L"MioImeRegister.exe not found in this folder."},
- {L"字根表をインポート", L"日本語表をインポート", L"簡体字表をインポート", L"☕ 支援", L"GitHub", L"説明", L"言語", L"表示文字", L"登録する", L"登録解除", L"同じフォルダに MioImeRegister.exe が見つかりません。"},
+ {L"Mio輸入法 安裝與設定 0.1.5", L"匯入字根表", L"匯入日文表", L"匯入簡體表", L"☕ 打賞", L"GitHub", L"說明", L"語言", L"標誌字", L"註冊輸入法", L"解除註冊", L"找不到同資料夾的 MioImeHelper.exe，無法註冊。", L"標誌位置重置", L"更新到此版本", L"⚠ 偵測到已安裝的舊版在別的資料夾。按下方按鈕更新，字根表與設定會保留。", L"更新完成。請重新開啟程式（或切換輸入法）生效。\n之後請開已註冊資料夾裡的 MioImeSetup.exe，這個解壓資料夾可以刪了。"},
+ {L"Mio IME Setup & Settings 0.1.5", L"Import table", L"Import Japanese", L"Import Simplified", L"☕ Tip", L"GitHub", L"Help", L"Language", L"Badge", L"Register IME", L"Unregister", L"MioImeHelper.exe not found in this folder.", L"Reset badge position", L"Update to this version", L"⚠ An installed copy was found in another folder. Click below to update; your tables and settings are kept.", L"Update complete. Restart your apps (or switch input method) to apply.\nFrom now on, open MioImeSetup.exe in the registered folder; this extracted folder can be deleted."},
+ {L"Mio入力法 セットアップと設定 0.1.5", L"字根表をインポート", L"日本語表をインポート", L"簡体字表をインポート", L"☕ 支援", L"GitHub", L"説明", L"言語", L"表示文字", L"登録する", L"登録解除", L"同じフォルダに MioImeHelper.exe が見つかりません。", L"表示位置をリセット", L"このバージョンに更新", L"⚠ 別のフォルダにインストール済みのコピーが見つかりました。下のボタンで更新できます。字根表と設定は保持されます。", L"更新が完了しました。アプリを再起動（または入力方式を切り替え）すると反映されます。\n今後は登録済みフォルダの MioImeSetup.exe を開いてください。この展開フォルダは削除できます。"},
 };
 
 static int tableCodes(const wchar_t* file) {
@@ -70,6 +73,25 @@ static std::wstring registeredDllPath() {
     RegCloseKey(k);
     return r == ERROR_SUCCESS ? std::wstring(buf) : L"";
 }
+// 更新按鈕出現時，下方控件整體下移、視窗加高；不出現時維持原版面
+static void layout() {
+    if (!g_hwnd) return;
+    int dy = g_showUpdate ? 44 : 0;
+    struct { int id, x, y, w, h; } rows[] = {
+        {ID_IMPORT,16,132,128,32},{ID_IMPORT_J,152,132,128,32},{ID_IMPORT_C,288,132,128,32},
+        {ID_REGISTER,16,176,196,32},{ID_UNREGISTER,220,176,196,32},
+        {ID_BADGE_LABEL,16,224,50,22},{ID_BADGE,70,220,60,28},{ID_BADGE_RESET,144,220,180,28},
+        {ID_LANG_LABEL,16,268,50,22},{ID_LANG,70,264,160,120},{ID_HELP,240,264,86,32},
+        {ID_KOFI,16,308,196,32},{ID_GITHUB,220,308,196,32},
+    };
+    for (auto& r : rows)
+        SetWindowPos(GetDlgItem(g_hwnd, r.id), nullptr, r.x, r.y + dy, r.w, r.h,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (g_updateBtn) ShowWindow(g_updateBtn, g_showUpdate ? SW_SHOW : SW_HIDE);
+    RECT rc; GetWindowRect(g_hwnd, &rc);
+    SetWindowPos(g_hwnd, nullptr, 0, 0, rc.right - rc.left, 400 + dy,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
 static void refreshStatus() {
     int main_ = tableCodes(L"table.txt"), j = tableCodes(L"table-j.txt"),
         c = tableCodes(L"table-c.txt");
@@ -89,17 +111,22 @@ static void refreshStatus() {
     if (reg.empty()) {
         SetWindowTextW(g_regpath, L"註冊路徑：尚未註冊");
         SetWindowTextW(g_warn, L"");
+        g_showUpdate = false;
+        layout();
         return;
     }
     SetWindowTextW(g_regpath, (L"註冊路徑：" + reg).c_str());
     std::wstring regDir = reg.substr(0, reg.find_last_of(L'\\'));
-    SetWindowTextW(g_warn,
-        _wcsicmp(regDir.c_str(), exeDir().c_str()) == 0 ? L"" :
-        L"⚠ 註冊指向別的資料夾，匯入的表不會生效，"
-        L"請在註冊的資料夾開設定或重新註冊。");
+    bool mismatch = _wcsicmp(regDir.c_str(), exeDir().c_str()) != 0;
+    g_showUpdate = mismatch && !g_updateDone;
+    SetWindowTextW(g_warn, !mismatch ? L""
+        : g_updateDone ? TEXTS[g_langIdx].updateDone
+        : TEXTS[g_langIdx].updateWarn);
+    layout();
 }
 static void applyLang(HWND hwnd) {
     const Texts& t = TEXTS[g_langIdx];
+    SetWindowTextW(hwnd, t.title);
     SetDlgItemTextW(hwnd, ID_IMPORT, t.import_);
     SetDlgItemTextW(hwnd, ID_IMPORT_J, t.importJ);
     SetDlgItemTextW(hwnd, ID_IMPORT_C, t.importC);
@@ -109,6 +136,8 @@ static void applyLang(HWND hwnd) {
     SetDlgItemTextW(hwnd, ID_BADGE_LABEL, t.badge);
     SetDlgItemTextW(hwnd, ID_REGISTER, t.reg);
     SetDlgItemTextW(hwnd, ID_UNREGISTER, t.unreg);
+    SetDlgItemTextW(hwnd, ID_BADGE_RESET, t.resetPos);
+    SetDlgItemTextW(hwnd, ID_UPDATE, t.update);
     refreshStatus();
     wchar_t ini[MAX_PATH];
     wsprintfW(ini, L"%s\\config.ini", exeDir().c_str());
@@ -118,24 +147,26 @@ static void applyLang(HWND hwnd) {
 static void openGithub(HWND hwnd) {
     ShellExecuteW(hwnd, L"open", GITHUB_URL, nullptr, nullptr, SW_SHOWNORMAL);
 }
-// 設定內直接註冊／解除註冊：呼叫同資料夾 MioImeRegister.exe（會跳 UAC），
+// 設定內直接註冊／解除註冊：呼叫同資料夾輔助程式 MioImeHelper.exe（會跳 UAC），
 // 使用者只開設定一支就能完成所有工作。註冊程式結束後刷新註冊路徑顯示。
-struct RegWait { HWND hwnd; HANDLE proc; };
+struct RegWait { HWND hwnd; HANDLE proc; int mode; }; // mode 0 註冊/解除 1 更新
 static DWORD WINAPI regWaitThread(LPVOID arg) {
     RegWait* w = (RegWait*)arg;
     WaitForSingleObject(w->proc, INFINITE);
+    DWORD code = 1; GetExitCodeProcess(w->proc, &code);
     CloseHandle(w->proc);
-    PostMessageW(w->hwnd, WM_APP + 1, 0, 0);
+    PostMessageW(w->hwnd, WM_APP + 1, (WPARAM)w->mode, (LPARAM)code);
     delete w;
     return 0;
 }
-static void runRegister(HWND hwnd, bool unregister) {
+// mode: 0 註冊 1 解除註冊 2 更新到此版本（呼叫輔助程式 /update，不用打指令）
+static void runRegister(HWND hwnd, int mode) {
     std::wstring dir = exeDir();
-    std::wstring exe = dir + L"\\MioImeRegister.exe";
+    std::wstring exe = dir + L"\\MioImeHelper.exe";
     SHELLEXECUTEINFOW sei{}; sei.cbSize = sizeof(sei);
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
     sei.hwnd = hwnd; sei.lpVerb = L"open"; sei.lpFile = exe.c_str();
-    sei.lpParameters = unregister ? L"/unregister" : nullptr;
+    sei.lpParameters = mode == 1 ? L"/unregister" : mode == 2 ? L"/update /quiet" : nullptr;
     sei.lpDirectory = dir.c_str(); sei.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&sei)) {
         if (GetLastError() != ERROR_CANCELLED) // 使用者自己取消 UAC 不跳錯誤
@@ -143,7 +174,7 @@ static void runRegister(HWND hwnd, bool unregister) {
         return;
     }
     if (sei.hProcess) {
-        RegWait* w = new RegWait{hwnd, sei.hProcess};
+        RegWait* w = new RegWait{hwnd, sei.hProcess, mode == 2 ? 1 : 0};
         HANDLE th = CreateThread(nullptr, 0, regWaitThread, w, 0, nullptr);
         if (th) CloseHandle(th); else { CloseHandle(sei.hProcess); delete w; }
     }
@@ -175,6 +206,8 @@ static const wchar_t* HELP_TEXT =
     L"跟著模式變字：主表顯示標誌字（預設「澪」，匯入 Liu 開頭的\r\n"
     L"字根表自動填「嘸」，可在設定改）、日文「日」、簡體「簡」。\r\n"
     L"對標誌按右鍵有選單：程式設定、開啟設定目錄、說明。\r\n"
+    L"標誌可用滑鼠左鍵按住拖曳移動，位置會記住，候選字跟著走；\r\n"
+    L"設定視窗的「標誌位置重置」可讓它回左下角。\r\n"
     L"\r\n"
     L"【按鍵】\r\n"
     L"打字根組字，空白鍵選第一候選，數字鍵選字，Enter 送出原碼，\r\n"
@@ -182,9 +215,11 @@ static const wchar_t* HELP_TEXT =
     L"沒組字時不搶鍵：空白鍵、冒號、數字都直接交給應用程式。\r\n"
     L"\r\n"
     L"【更新】\r\n"
-    L"新版 zip 解壓到暫存資料夾，執行裡面的 MioImeRegister.exe /update，\r\n"
-    L"它會把新版換進已註冊的資料夾，字根表不用重新匯入、不用重新註冊。\r\n"
+    L"新版 zip 解壓後，開裡面的 MioImeSetup.exe，\r\n"
+    L"按「更新到此版本」即可，字根表不用重新匯入、不用重新註冊。\r\n"
+    L"註冊到新資料夾時，舊資料夾的字根表與設定也會自動帶過來。\r\n"
     L"開著的程式繼續用舊版，重開後自動用新版。\r\n"
+    L"更新完請開已註冊資料夾裡的 MioImeSetup.exe，解壓資料夾可以刪了。\r\n"
     L"\r\n"
     L"【已知限制】\r\n"
     L"只支援 64 位元程式。程式未簽章，Windows 可能跳警告。\r\n";
@@ -192,7 +227,8 @@ static const wchar_t* HELP_TEXT =
 static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
     case WM_CREATE: {
-        CreateWindowW(L"STATIC", L"Mio輸入法 0.1.4", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+        g_hwnd = hwnd;
+        CreateWindowW(L"STATIC", L"Mio輸入法 0.1.5", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
                       16, 12, 200, 28, hwnd, (HMENU)ID_LOGO, nullptr, nullptr);
         g_status = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE,
                                  16, 44, 400, 22, hwnd, (HMENU)ID_STATUS, nullptr, nullptr);
@@ -200,6 +236,8 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                                   16, 68, 400, 22, hwnd, (HMENU)ID_REGPATH, nullptr, nullptr);
         g_warn = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE,
                                16, 92, 400, 36, hwnd, (HMENU)ID_WARN, nullptr, nullptr);
+        g_updateBtn = CreateWindowW(L"BUTTON", L"", WS_CHILD | BS_DEFPUSHBUTTON,
+                      16, 132, 400, 36, hwnd, (HMENU)ID_UPDATE, nullptr, nullptr);
         CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE, 16, 132, 128, 32,
                       hwnd, (HMENU)ID_IMPORT, nullptr, nullptr);
         CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE, 152, 132, 128, 32,
@@ -215,9 +253,13 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         g_badge = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_CENTER,
                                 70, 220, 60, 28, hwnd, (HMENU)ID_BADGE, nullptr, nullptr);
         SendMessageW(g_badge, EM_LIMITTEXT, 2, 0);
+        g_badgeLoading = true;
         SetWindowTextW(g_badge, loadBadgeChar().c_str());
+        g_badgeLoading = false;
+        CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE, 144, 220, 180, 28,
+                      hwnd, (HMENU)ID_BADGE_RESET, nullptr, nullptr);
         CreateWindowW(L"STATIC", L"語言", WS_CHILD | WS_VISIBLE, 16, 268, 50, 22,
-                      hwnd, nullptr, nullptr, nullptr);
+                      hwnd, (HMENU)ID_LANG_LABEL, nullptr, nullptr);
         g_lang = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
                                70, 264, 160, 120, hwnd, (HMENU)ID_LANG, nullptr, nullptr);
         SendMessageW(g_lang, CB_ADDSTRING, 0, (LPARAM)L"繁體中文");
@@ -240,7 +282,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     case WM_COMMAND:
         switch (LOWORD(w)) {
         case ID_BADGE:
-            if (HIWORD(w) == EN_CHANGE) {
+            if (HIWORD(w) == EN_CHANGE && !g_badgeLoading) {
                 wchar_t buf[8] = L"";
                 GetWindowTextW(g_badge, buf, 8);
                 if (buf[0]) saveBadgeChar(buf);
@@ -248,8 +290,15 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
             break;
         case ID_LOGO: openGithub(hwnd); break; // 點 logo 連 GitHub
         case ID_GITHUB: openGithub(hwnd); break;
-        case ID_REGISTER: runRegister(hwnd, false); break;
-        case ID_UNREGISTER: runRegister(hwnd, true); break;
+        case ID_BADGE_RESET:
+            // 清除存的位置，標誌一秒內自動回左下角預設（DLL 計時器重讀 config）
+            CreateDirectoryW((exeDir() + L"\\data").c_str(), nullptr);
+            WritePrivateProfileStringW(L"Settings", L"BadgeX", nullptr, badgeIni().c_str());
+            WritePrivateProfileStringW(L"Settings", L"BadgeY", nullptr, badgeIni().c_str());
+            break;
+        case ID_REGISTER: runRegister(hwnd, 0); break;
+        case ID_UNREGISTER: runRegister(hwnd, 1); break;
+        case ID_UPDATE: runRegister(hwnd, 2); break;
         case ID_KOFI:
             ShellExecuteW(hwnd, L"open", KOFI_URL, nullptr, nullptr, SW_SHOWNORMAL);
             break;
@@ -307,7 +356,17 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
             return (LRESULT)GetStockObject(NULL_BRUSH);
         }
         break;
-    case WM_APP + 1: refreshStatus(); return 0; // 註冊程式結束，更新註冊路徑
+    case WM_APP + 1: // 輔助程式結束
+        // data 可能已自動帶過來：標誌字與三表狀態一起刷新
+        g_badgeLoading = true;
+        SetWindowTextW(g_badge, loadBadgeChar().c_str());
+        g_badgeLoading = false;
+        if (w == 1 && l == 0) { // 更新成功
+            g_updateDone = true;
+            refreshStatus();
+            MessageBoxW(hwnd, TEXTS[g_langIdx].updateDone, L"Mio輸入法", MB_ICONINFORMATION);
+        } else refreshStatus();
+        return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, w, l);
@@ -315,11 +374,11 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 
 int WINAPI wWinMain(HINSTANCE h, HINSTANCE, LPWSTR cmdLine, int show) {
     WNDCLASSW wc{}; wc.lpfnWndProc = proc; wc.hInstance = h;
-    wc.lpszClassName = L"MioImeSettings";
+    wc.lpszClassName = L"MioImeSetup";
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowW(L"MioImeSettings", L"Mio輸入法 0.1.4 設定",
+    HWND hwnd = CreateWindowW(L"MioImeSetup", L"Mio輸入法 安裝與設定 0.1.5",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 448, 400, nullptr, nullptr, h, nullptr);
     ShowWindow(hwnd, show);

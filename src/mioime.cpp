@@ -1,4 +1,4 @@
-// Mio輸入法 0.1.4 — 通用型 TSF 輸入法，不內建字根表，匯入使用者字根表。
+// Mio輸入法 0.1.5 — 通用型 TSF 輸入法，不內建字根表，匯入使用者字根表。
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <msctf.h>
@@ -60,7 +60,11 @@ class MioIME : public ITfTextInputProcessor, public ITfThreadMgrEventSink,
                public ITfKeyEventSink, public ITfCompositionSink {
 public:
     MioIME() { InterlockedIncrement(&g_ref); }
-    ~MioIME() { InterlockedDecrement(&g_ref); }
+    ~MioIME() {
+        if (badgeWnd_) { KillTimer(badgeWnd_, 1); DestroyWindow(badgeWnd_); }
+        if (candWnd_) DestroyWindow(candWnd_);
+        InterlockedDecrement(&g_ref);
+    }
 
     // IUnknown
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
@@ -91,10 +95,12 @@ public:
             km->AdviseKeyEventSink(tid, this, TRUE); km->Release();
         }
         loadTables(true);
+        activated_ = true; focus_ = true;
         showBadge();
         return S_OK;
     }
     STDMETHODIMP Deactivate() override {
+        activated_ = false; focus_ = false; // 切到其他輸入法：標誌與候選字必須消失
         cancelComposition();
         hideCand();
         hideBadge();
@@ -117,7 +123,8 @@ public:
     STDMETHODIMP OnInitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
     STDMETHODIMP OnUninitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
     STDMETHODIMP OnSetFocus(ITfDocumentMgr* pdimFocus, ITfDocumentMgr*) override {
-        if (!pdimFocus) { cancelComposition(); hideCand(); hideBadge(); }
+        focus_ = pdimFocus != nullptr;
+        if (!focus_) { cancelComposition(); hideCand(); hideBadge(); }
         else showBadge();
         return S_OK;
     }
@@ -169,6 +176,10 @@ private:
     bool shiftAlone_ = false;
     HWND candWnd_ = nullptr;
     HWND badgeWnd_ = nullptr;
+    bool dragging_ = false; // 標誌拖曳中
+    bool activated_ = false; // TSF 已啟用（切走輸入法後 false）
+    bool focus_ = false;     // 文件有焦點
+    int dragOffX_ = 0, dragOffY_ = 0;
     Table table_, tableJ_, tableC_;
     FILETIME tableTime_ = {}, tableJTime_ = {}, tableCTime_ = {};
     int mode_ = 0; // 0 主表 ,,t／1 日文 ,,j／2 簡體 ,,c
@@ -450,14 +461,70 @@ private:
                                  (dllDir() + L"\\data\\config.ini").c_str());
         return buf[0] ? std::wstring(1, buf[0]) : std::wstring(L"澪");
     }
+    // 標誌位置：存 data/config.ini 的 BadgeX/BadgeY，沒存過預設工作區左下角；
+    // 一律夾在工作區內，解析度變了也不會跑到畫面外。每次 render 都讀，
+    // 設定按「標誌位置重置」清掉後，計時器一秒內自動回預設。
+    static RECT workArea() {
+        RECT w{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &w, 0); return w;
+    }
+    static POINT clampBadgePos(int x, int y) {
+        RECT work = workArea();
+        if (x < work.left) x = work.left;
+        if (y < work.top) y = work.top;
+        if (x > work.right - 56) x = work.right - 56;
+        if (y > work.bottom - 60) y = work.bottom - 60;
+        return POINT{x, y};
+    }
+    POINT badgePos() {
+        RECT work = workArea();
+        if (dragging_ && badgeWnd_) { // 拖曳中以視窗實際位置為準，不被舊設定拉回
+            RECT r{};
+            if (GetWindowRect(badgeWnd_, &r)) return clampBadgePos(r.left, r.top);
+        }
+        std::wstring ini = dllDir() + L"\\data\\config.ini";
+        wchar_t bx[32] = L"", by[32] = L"";
+        GetPrivateProfileStringW(L"Settings", L"BadgeX", L"", bx, 32, ini.c_str());
+        GetPrivateProfileStringW(L"Settings", L"BadgeY", L"", by, 32, ini.c_str());
+        if (!bx[0] || !by[0]) return POINT{work.left, work.bottom - 60};
+        wchar_t *ex = nullptr, *ey = nullptr;
+        long x = wcstol(bx, &ex, 10), y = wcstol(by, &ey, 10);
+        if (ex == bx || ey == by) return POINT{work.left, work.bottom - 60};
+        return clampBadgePos((int)x, (int)y);
+    }
+    void saveBadgePos() {
+        if (!badgeWnd_) return;
+        RECT r{};
+        if (!GetWindowRect(badgeWnd_, &r)) return;
+        POINT p = clampBadgePos(r.left, r.top);
+        CreateDirectoryW((dllDir() + L"\\data").c_str(), nullptr);
+        std::wstring ini = dllDir() + L"\\data\\config.ini";
+        WritePrivateProfileStringW(L"Settings", L"BadgeX",
+                                   std::to_wstring(p.x).c_str(), ini.c_str());
+        WritePrivateProfileStringW(L"Settings", L"BadgeY",
+                                   std::to_wstring(p.y).c_str(), ini.c_str());
+    }
+    void moveBadgeTo(int x, int y) {
+        POINT p = clampBadgePos(x, y);
+        SetWindowPos(badgeWnd_, HWND_TOPMOST, p.x, p.y, 0, 0,
+                     SWP_NOSIZE | SWP_NOACTIVATE);
+        if (candWnd_ && IsWindowVisible(candWnd_)) renderCand(); // 候選字跟著走
+    }
     void renderCand() {
-        if (!candWnd_) return;
-        Canvas cv(1000, 60);
+        if (!candWnd_ || !activated_ || !focus_) return;
         HDC dc = CreateCompatibleDC(nullptr);
         HFONT font = makeFont();
         HGDIOBJ old = SelectObject(dc, font);
         std::wstring code = code_;
         for (auto& c : code) if (c >= L'a' && c <= L'z') c -= 32;
+        // 先量實際內容寬，畫布只開需要的寬，靠右緣時才翻得過去
+        int total = 4 + textWidth(dc, code) + 12;
+        int start0 = page_ * 10;
+        for (int i = 0; i < 10 && start0 + i < (int)candidates_.size(); i++) {
+            total += textWidth(dc, std::to_wstring((i + 1) % 10)) +
+                     textWidth(dc, candidates_[start0 + i]) + 10;
+            if (total > 940) break;
+        }
+        Canvas cv(total + 8 > 1000 ? 1000 : total + 8, 60);
         int x = 4;
         x += drawSeg(cv, dc, x, 48, code, COL_FILL, COL_OUTLINE, 3) + 12;
         int start = page_ * 10;
@@ -469,8 +536,16 @@ private:
             if (x > 940) break;
         }
         SelectObject(dc, old); DeleteObject(font); DeleteDC(dc);
-        RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        presentLayered(candWnd_, cv, work.left + 56, work.bottom - 60); // 避開標誌
+        // 候選字跟著標誌：預設放標誌右邊，超出工作區右緣改放左邊，再夾回工作區內
+        RECT work = workArea();
+        POINT bp = badgePos();
+        int cx = bp.x + 56;
+        if (cx + cv.w > work.right) cx = bp.x - cv.w;
+        if (cx < work.left) cx = work.left;
+        int cy = bp.y;
+        if (cy < work.top) cy = work.top;
+        if (cy > work.bottom - 60) cy = work.bottom - 60;
+        presentLayered(candWnd_, cv, cx, cy);
     }
     static LRESULT CALLBACK candProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         if (msg == WM_PAINT) { PAINTSTRUCT ps; BeginPaint(hwnd, &ps); EndPaint(hwnd, &ps); return 0; }
@@ -495,7 +570,7 @@ private:
     void hideCand() { if (candWnd_) ShowWindow(candWnd_, SW_HIDE); }
     // 左下常駐標誌：螢光黃綠字＋深綠粗描邊、透明底，只變字不變色；右鍵三項選單
     void renderBadge() {
-        if (!badgeWnd_) return;
+        if (!badgeWnd_ || !activated_ || !focus_) return; // 已切走/失焦不重繪、不叫回
         Canvas cv(56, 60);
         HDC dc = CreateCompatibleDC(nullptr);
         HFONT font = makeFont();
@@ -504,13 +579,39 @@ private:
         int tw = textWidth(dc, ch);
         drawSeg(cv, dc, (56 - tw) / 2, 48, ch, COL_FILL, COL_OUTLINE, 3);
         SelectObject(dc, old); DeleteObject(font); DeleteDC(dc);
-        RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        presentLayered(badgeWnd_, cv, work.left, work.bottom - 60);
+        POINT bp = badgePos();
+        presentLayered(badgeWnd_, cv, bp.x, bp.y);
     }
     static LRESULT CALLBACK badgeProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         auto* self = (MioIME*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
         if (msg == WM_PAINT) { PAINTSTRUCT ps; BeginPaint(hwnd, &ps); EndPaint(hwnd, &ps); return 0; }
-        if (msg == WM_TIMER && self) { self->renderBadge(); return 0; } // 標誌字改了自動更新
+        if (msg == WM_TIMER && self) { self->timerTick(); return 0; } // 標誌字更新＋前景檢查
+        if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE; // 拖曳不搶焦點、不影響打字
+        if (msg == WM_LBUTTONDOWN && self) {
+            POINT pt; GetCursorPos(&pt);
+            RECT r{}; GetWindowRect(hwnd, &r);
+            self->dragging_ = true;
+            self->dragOffX_ = pt.x - r.left;
+            self->dragOffY_ = pt.y - r.top;
+            SetCapture(hwnd);
+            return 0;
+        }
+        if (msg == WM_MOUSEMOVE && self && self->dragging_ && (w & MK_LBUTTON)) {
+            POINT pt; GetCursorPos(&pt);
+            self->moveBadgeTo(pt.x - self->dragOffX_, pt.y - self->dragOffY_);
+            return 0;
+        }
+        if (msg == WM_LBUTTONUP && self && self->dragging_) {
+            self->dragging_ = false;
+            self->saveBadgePos(); // 放開才存位置
+            ReleaseCapture();
+            return 0;
+        }
+        if (msg == WM_CAPTURECHANGED && self && self->dragging_) {
+            self->dragging_ = false;
+            self->saveBadgePos();
+            return 0;
+        }
         if ((msg == WM_RBUTTONUP || msg == WM_CONTEXTMENU) && self) {
             POINT pt;
             if (msg == WM_CONTEXTMENU && l != -1) { pt.x = GET_X_LPARAM(l); pt.y = GET_Y_LPARAM(l); }
@@ -528,14 +629,14 @@ private:
             std::wstring dir = dllDir();
             switch (cmd) {
             case 1:
-                ShellExecuteW(nullptr, L"open", (dir + L"\\MioImeSettings.exe").c_str(),
+                ShellExecuteW(nullptr, L"open", (dir + L"\\MioImeSetup.exe").c_str(),
                               nullptr, dir.c_str(), SW_SHOWNORMAL);
                 break;
             case 2:
                 ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 break;
             case 3:
-                ShellExecuteW(nullptr, L"open", (dir + L"\\MioImeSettings.exe").c_str(),
+                ShellExecuteW(nullptr, L"open", (dir + L"\\MioImeSetup.exe").c_str(),
                               L"/help", dir.c_str(), SW_SHOWNORMAL);
                 break;
             }
@@ -543,13 +644,25 @@ private:
         }
         return DefWindowProcW(hwnd, msg, w, l);
     }
+    // 每秒檢查：只有「本程式在前景且 Mio輸入法啟用中」才顯示標誌。
+    // 切到注音等其他輸入法、或切到別的程式時，其他程序的標誌實例
+    // 也靠這裡隱藏，不會強制留在畫面上；切回來一秒內自動再出現。
+    void timerTick() {
+        if (!activated_ || !focus_) { hideCand(); hideBadge(); return; }
+        HWND fg = GetForegroundWindow();
+        DWORD pid = 0;
+        if (fg) GetWindowThreadProcessId(fg, &pid);
+        if (pid != GetCurrentProcessId()) { hideCand(); hideBadge(); return; }
+        renderBadge();
+    }
     void showBadge() {
+        if (!activated_ || !focus_) return;
         if (!badgeWnd_) {
             static bool registered = false;
             if (!registered) {
                 WNDCLASSW wc{}; wc.lpfnWndProc = badgeProc; wc.hInstance = g_hInst;
                 wc.lpszClassName = L"MioImeBadge";
-                wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+                wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32646)); // 提示可拖曳
                 RegisterClassW(&wc); registered = true;
             }
             // 不加 WS_EX_TRANSPARENT：標誌要收得到右鍵（alpha 0 處自動穿透）；
