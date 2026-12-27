@@ -283,7 +283,8 @@ private:
                 showBadge(); // 標誌跟著模式變字
             } else commitCandidate(0);
         } else if (w >= '0' && w <= '9') {
-            int idx = (w == '0') ? 9 : (int)(w - '1');
+            // 候選編號從 0 開始（原版嘸蝦米）：0 選第一候選、1 選第二…9 選第十
+            int idx = (int)(w - '0');
             commitCandidate(page_ * 10 + idx);
         } else if (w == VK_NEXT || w == VK_DOWN) {
             if ((page_ + 1) * 10 < (int)candidates_.size()) page_++;
@@ -523,7 +524,7 @@ private:
         int total = 4 + textWidth(dc, code) + 12;
         int start0 = page_ * 10;
         for (int i = 0; i < 10 && start0 + i < (int)candidates_.size(); i++) {
-            total += textWidth(dc, std::to_wstring((i + 1) % 10)) +
+            total += textWidth(dc, std::to_wstring(i)) +
                      textWidth(dc, candidates_[start0 + i]) + 10;
             if (total > 940) break;
         }
@@ -532,7 +533,7 @@ private:
         x += drawSeg(cv, dc, x, 48, code, COL_FILL, COL_OUTLINE, 3) + 12;
         int start = page_ * 10;
         for (int i = 0; i < 10 && start + i < (int)candidates_.size(); i++) {
-            x += drawSeg(cv, dc, x, 48, std::to_wstring((i + 1) % 10),
+            x += drawSeg(cv, dc, x, 48, std::to_wstring(i),
                          COL_WHITE, COL_NUM_OUTLINE, 2);
             x += drawSeg(cv, dc, x, 48, candidates_[start + i],
                          COL_WHITE, COL_CAND_OUTLINE, 3) + 10;
