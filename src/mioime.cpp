@@ -246,6 +246,7 @@ private:
                 shiftAlone_ = false;
                 chinese_ = !chinese_;
                 if (!chinese_) { cancelComposition(); hideCand(); }
+                renderBadge(); // 中英模式即時反映在標誌顏色（英文變灰）
             }
         } else if (down) shiftAlone_ = false;
     }
@@ -354,6 +355,8 @@ private:
     static constexpr COLORREF COL_NUM_OUTLINE = RGB(0x66, 0x00, 0x00); // #660000
     static constexpr COLORREF COL_CAND_OUTLINE = RGB(0x00, 0x00, 0x66);// #000066
     static constexpr COLORREF COL_WHITE = RGB(255, 255, 255);
+    static constexpr COLORREF COL_ENG_FILL = RGB(0xA6, 0xA6, 0xA6);    // 英文模式：灰填色
+    static constexpr COLORREF COL_ENG_OUTLINE = RGB(0x33, 0x33, 0x33); // 英文模式：深灰描邊
     struct Canvas {
         int w, h; std::vector<uint32_t> px; // premultiplied BGRA
         Canvas(int w_, int h_) : w(w_), h(h_), px((size_t)w_ * h_, 0) {}
@@ -568,7 +571,10 @@ private:
         renderCand();
     }
     void hideCand() { if (candWnd_) ShowWindow(candWnd_, SW_HIDE); }
-    // 左下常駐標誌：螢光黃綠字＋深綠粗描邊、透明底，只變字不變色；右鍵三項選單
+    // 左下常駐標誌：中文模式螢光黃綠字＋深綠粗描邊，英文模式變暗灰色
+    // （字不變，日文／簡體的英文狀態同理）；透明底，右鍵三項選單。
+    // chinese_ 是每個程式實例各自的狀態，切換焦點時 showBadge 重繪，
+    // 標誌自然反映前景程式的模式；計時器每秒重繪也保證同步。
     void renderBadge() {
         if (!badgeWnd_ || !activated_ || !focus_) return; // 已切走/失焦不重繪、不叫回
         Canvas cv(56, 60);
@@ -577,7 +583,9 @@ private:
         HGDIOBJ old = SelectObject(dc, font);
         std::wstring ch = badgeChar();
         int tw = textWidth(dc, ch);
-        drawSeg(cv, dc, (56 - tw) / 2, 48, ch, COL_FILL, COL_OUTLINE, 3);
+        drawSeg(cv, dc, (56 - tw) / 2, 48, ch,
+                chinese_ ? COL_FILL : COL_ENG_FILL,
+                chinese_ ? COL_OUTLINE : COL_ENG_OUTLINE, 3);
         SelectObject(dc, old); DeleteObject(font); DeleteDC(dc);
         POINT bp = badgePos();
         presentLayered(badgeWnd_, cv, bp.x, bp.y);
