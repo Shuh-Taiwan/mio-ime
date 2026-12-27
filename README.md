@@ -2,6 +2,8 @@
 
 通用型 Windows 系統輸入法，不內建字根表。匯入什麼字根表，它就是什麼輸入法。
 
+開發目的：讓習慣嘸蝦米的人，有一支註冊進 Windows 系統、不搶鍵的輸入法。匯入你自己的嘸蝦米字根表（例如 `LiuCJK.txt`）即可使用，主表、日文表、簡體表以 `,,t`／`,,j`／`,,c` 切換。本程式不附字根表，字根表請自行準備；與嘸蝦米官方無關。
+
 - 免安裝：整個資料夾放哪裡都可以，開 `MioImeSettings.exe` 按「註冊輸入法」後，語言列就會出現。
 - 支援三張表並存：主表、日文表、簡體表，組字打 `,,t`／`,,j`／`,,c` 再按空白鍵切換。
 - 沒組字時不搶鍵：空白鍵、冒號、數字、Enter 直接交給應用程式，例如 Photoshop 按住空白鍵拖圖不受影響。
@@ -18,6 +20,8 @@
 
 A generic Windows system IME with no built-in code table. Import a table, and it becomes that input method.
 
+Why it exists: to give Boshiamy （嘸蝦米） users a proper system IME that registers with Windows and does not steal keys. Import your own Boshiamy table (e.g. `LiuCJK.txt`) and type; switch main / Japanese / Simplified tables with `,,t` / `,,j` / `,,c`. No table is bundled — bring your own. Not affiliated with the official Boshiamy.
+
 - Portable: put the folder anywhere, open `MioImeSettings.exe` and click "Register IME", and it appears in the language bar.
 - Three tables side by side (main / Japanese / Simplified), switched by typing `,,t` / `,,j` / `,,c` then Space while composing.
 - It does not steal keys when not composing: Space, colon, digits and Enter go straight to the app, so holding Space to pan in Photoshop keeps working.
@@ -33,6 +37,8 @@ License: [GPL-3.0](LICENSE). Tip jar: https://ko-fi.com/shuhtaiwan
 ---
 
 字根表を内蔵しない汎用 Windows システム IME。字根表をインポートすれば、その入力方式になります。
+
+開発目的：嘸蝦米（Boshiamy）に慣れた人が、Windows に登録できてキーを奪わない IME を使えるようにすること。自分の嘸蝦米字根表（例：`LiuCJK.txt`）をインポートすれば使えます。主表・日本語表・簡体字表は `,,t`／`,,j`／`,,c` で切り替え。字根表は付属しません。嘸蝦米公式とは関係ありません。
 
 - インストール不要：フォルダをどこに置いても、`MioImeSettings.exe` で「登録する」を押せば言語バーに表示されます。
 - 主表・日本語表・簡体字表の三表を併用でき、変換中に `,,t`／`,,j`／`,,c`＋スペースで切り替えます。
