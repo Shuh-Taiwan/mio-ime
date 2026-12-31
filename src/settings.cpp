@@ -41,9 +41,9 @@ static int g_langIdx = 0; // 0 繁中 1 English 2 日本語
 
 struct Texts { const wchar_t *title, *import_, *importJ, *importC, *kofi, *github, *help, *lang, *badge, *reg, *unreg, *regFail, *resetPos, *update, *updateWarn, *updateDone; };
 static const Texts TEXTS[3] = {
- {L"Mio輸入法 安裝與設定 0.1.5", L"匯入字根表", L"匯入日文表", L"匯入簡體表", L"☕ 打賞", L"GitHub", L"說明", L"語言", L"標誌字", L"註冊輸入法", L"解除註冊", L"找不到同資料夾的 MioImeHelper.exe，無法註冊。", L"標誌位置重置", L"更新到此版本", L"⚠ 偵測到已安裝的舊版在別的資料夾。按下方按鈕更新，字根表與設定會保留。", L"更新完成。請重新開啟程式（或切換輸入法）生效。\n之後請開已註冊資料夾裡的 MioImeSetup.exe，這個解壓資料夾可以刪了。"},
- {L"Mio IME Setup & Settings 0.1.5", L"Import table", L"Import Japanese", L"Import Simplified", L"☕ Tip", L"GitHub", L"Help", L"Language", L"Badge", L"Register IME", L"Unregister", L"MioImeHelper.exe not found in this folder.", L"Reset badge position", L"Update to this version", L"⚠ An installed copy was found in another folder. Click below to update; your tables and settings are kept.", L"Update complete. Restart your apps (or switch input method) to apply.\nFrom now on, open MioImeSetup.exe in the registered folder; this extracted folder can be deleted."},
- {L"Mio入力法 セットアップと設定 0.1.5", L"字根表をインポート", L"日本語表をインポート", L"簡体字表をインポート", L"☕ 支援", L"GitHub", L"説明", L"言語", L"表示文字", L"登録する", L"登録解除", L"同じフォルダに MioImeHelper.exe が見つかりません。", L"表示位置をリセット", L"このバージョンに更新", L"⚠ 別のフォルダにインストール済みのコピーが見つかりました。下のボタンで更新できます。字根表と設定は保持されます。", L"更新が完了しました。アプリを再起動（または入力方式を切り替え）すると反映されます。\n今後は登録済みフォルダの MioImeSetup.exe を開いてください。この展開フォルダは削除できます。"},
+ {L"Mio輸入法 安裝與設定 0.1.6", L"匯入字根表", L"匯入日文表", L"匯入簡體表", L"☕ 打賞", L"GitHub", L"說明", L"語言", L"標誌字", L"註冊輸入法", L"解除註冊", L"找不到同資料夾的 MioImeHelper.exe，無法註冊。", L"標誌位置重置", L"更新到此版本", L"⚠ 偵測到已安裝的舊版在別的資料夾。按下方按鈕更新，字根表與設定會保留。", L"更新完成。請重新開啟程式（或切換輸入法）生效。\n之後請開已註冊資料夾裡的 MioImeSetup.exe，這個解壓資料夾可以刪了。"},
+ {L"Mio IME Setup & Settings 0.1.6", L"Import table", L"Import Japanese", L"Import Simplified", L"☕ Tip", L"GitHub", L"Help", L"Language", L"Badge", L"Register IME", L"Unregister", L"MioImeHelper.exe not found in this folder.", L"Reset badge position", L"Update to this version", L"⚠ An installed copy was found in another folder. Click below to update; your tables and settings are kept.", L"Update complete. Restart your apps (or switch input method) to apply.\nFrom now on, open MioImeSetup.exe in the registered folder; this extracted folder can be deleted."},
+ {L"Mio入力法 セットアップと設定 0.1.6", L"字根表をインポート", L"日本語表をインポート", L"簡体字表をインポート", L"☕ 支援", L"GitHub", L"説明", L"言語", L"表示文字", L"登録する", L"登録解除", L"同じフォルダに MioImeHelper.exe が見つかりません。", L"表示位置をリセット", L"このバージョンに更新", L"⚠ 別のフォルダにインストール済みのコピーが見つかりました。下のボタンで更新できます。字根表と設定は保持されます。", L"更新が完了しました。アプリを再起動（または入力方式を切り替え）すると反映されます。\n今後は登録済みフォルダの MioImeSetup.exe を開いてください。この展開フォルダは削除できます。"},
 };
 
 static int tableCodes(const wchar_t* file) {
@@ -185,7 +185,7 @@ static const wchar_t* HELP_TEXT =
     L"\r\n"
     L"【註冊】\r\n"
     L"按設定視窗的「註冊輸入法」即可（會要求系統管理員權限），\r\n"
-    L"語言列就會出現 Mio輸入法；「解除註冊」也在設定裡。\r\n"
+    L"語言列就會出現 Mio輸入法，圖示是「M」一個字；「解除註冊」也在設定裡。\r\n"
     L"搬移資料夾後要重新註冊一次。\r\n"
     L"設定視窗會顯示註冊路徑，跟設定所在資料夾不一致時會警告。\r\n"
     L"\r\n"
@@ -225,13 +225,15 @@ static const wchar_t* HELP_TEXT =
     L"更新完請開已註冊資料夾裡的 MioImeSetup.exe，解壓資料夾可以刪了。\r\n"
     L"\r\n"
     L"【已知限制】\r\n"
-    L"只支援 64 位元程式。程式未簽章，Windows 可能跳警告。\r\n";
+    L"支援 64 與 32 位元程式，並支援 Windows Store 程式；\r\n"
+    L"註冊時會給資料夾加沙箱唯讀權限，讓 Store 程式讀得到字根表，\r\n"
+    L"解除註冊時移除。程式未簽章，Windows 可能跳警告。\r\n";
 
 static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
     case WM_CREATE: {
         g_hwnd = hwnd;
-        CreateWindowW(L"STATIC", L"Mio輸入法 0.1.5", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+        CreateWindowW(L"STATIC", L"Mio輸入法 0.1.6", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
                       16, 12, 200, 28, hwnd, (HMENU)ID_LOGO, nullptr, nullptr);
         g_status = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE,
                                  16, 44, 400, 22, hwnd, (HMENU)ID_STATUS, nullptr, nullptr);
@@ -381,7 +383,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, LPWSTR cmdLine, int show) {
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowW(L"MioImeSetup", L"Mio輸入法 安裝與設定 0.1.5",
+    HWND hwnd = CreateWindowW(L"MioImeSetup", L"Mio輸入法 安裝與設定 0.1.6",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 448, 400, nullptr, nullptr, h, nullptr);
     ShowWindow(hwnd, show);
